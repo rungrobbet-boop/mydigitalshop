@@ -10276,6 +10276,33 @@ async loadMoreProducts() {
 
         const norm = s => String(s || '').replace(/\u00A0/g, ' ').trim().toLowerCase();
 
+        // === FASE DRY-RUN: bangun rencana tanpa memutasi state / DB ===
+        const plan = [];
+        parsed.forEach((row) => {
+          const itemName = row.name;
+          const supplier = row.supplier || '';
+          const existing = this.inventoryList.find(
+            inv => norm(inv.name) === norm(itemName) && norm(inv.supplier) === norm(supplier)
+          );
+          plan.push({ type: existing ? 'update' : 'create', existing, row });
+        });
+
+        let newCount = 0;
+        let updateCount = 0;
+        plan.forEach(op => {
+          if (op.type === 'update') updateCount++;
+          else newCount++;
+        });
+
+        // === KONFIRMASI ===
+        const konfir = window.confirm(
+          'Ditemukan ' + newCount + ' produk baru untuk di impor dan ' + updateCount + ' produk akan menimpa/update produk lama, klik \'lanjutkan\' jika produk yang di impor benar atau \'batal\' jika tidak benar'
+        );
+        if (!konfir) {
+          event.target.value = '';
+          return;
+        }
+
         let updatedCount = 0;
         let addedCount = 0;
 
