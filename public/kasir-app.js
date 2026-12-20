@@ -8006,11 +8006,15 @@ async loadMoreProducts() {
       if (!ok) return false;
 
       try {
-        // 1. Hapus dari Firebase
+        // 1. Hapus dari Firebase (RTDB /inventory + Firestore products)
         if (this._fbDb && this._fbSet && this._fbRef) {
           const itemRef = this._fbRef(this._fbDb, `inventory/${itemId}`);
           await this._fbSet(itemRef, null);
           console.log(`[INV-DELETE] Firebase inventory/${itemId} dihapus`);
+        }
+        if (FB_FS) {
+          await FB_FS.collection('products').doc(itemId).delete();
+          console.log(`[INV-DELETE] Firestore products/${itemId} dihapus`);
         }
 
         // 2. Hapus dari state lokal
