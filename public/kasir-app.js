@@ -105,9 +105,9 @@ function parseCSV(text) {
 
     const trimmed = fields.map(f => f.trim());
 
-    // Validasi jumlah kolom - terima 8 (export stok opname), 11 (lama) atau 12 (baru, dengan Kredit)
-    if (trimmed.length !== 8 && trimmed.length !== 11 && trimmed.length !== 12) {
-      const msg = 'Baris ' + (r + 1) + ': ' + trimmed.length + ' kolom (harus 8, 11 atau 12), dilewati';
+    // Validasi jumlah kolom - terima 11 (lama, tanpa Kredit) atau 12 (baru, dengan Kredit)
+    if (trimmed.length !== 11 && trimmed.length !== 12) {
+      const msg = 'Baris ' + (r + 1) + ': ' + trimmed.length + ' kolom (harus 11 atau 12), dilewati';
       errors.push(msg);
       console.log('[parseCSV] ' + msg, trimmed);
       continue;
@@ -118,8 +118,8 @@ function parseCSV(text) {
       row[h] = trimmed[idx] || '';
     });
 
-    if (!row.name) {
-      const msg = "Baris " + (r + 1) + ": 'name' wajib diisi, dilewati";
+    if (!row.name || !row.categoryId) {
+      const msg = "Baris " + (r + 1) + ": 'name' dan 'categoryId' wajib diisi, dilewati";
       errors.push(msg);
       console.log('[parseCSV] ' + msg, row);
       continue;
@@ -148,8 +148,8 @@ function parseCSV(text) {
     // Tambahkan log untuk memastikan logika berjalan
     console.log(`[LOGIKA KREDIT] Supplier: "${supplierName}" | Kredit CSV: "${kreditRaw}" | Hasil isCredit: ${isCreditValue}`);
     parsed.push({
-      name: String(row.name || '').replace(/\u00A0/g, ' ').trim(),
-      supplier: String(row.supplier || '').replace(/\u00A0/g, ' ').trim(),
+      name: String(row.name || ''),
+      supplier: String(row.supplier || ''),
       categoryId: String(row.categoryId || ''),
       priceEcer: Number(row.priceEcer) || 0,
       pricePartai: Number(row.pricePartai) || 0,
@@ -10257,81 +10257,58 @@ async loadMoreProducts() {
           return;
         }
 
-        // Pastikan inventoryList terisi untuk matching
-        if (!Array.isArray(this.inventoryList) || this.inventoryList.length === 0) {
-          await this.loadInventory();
-        }
-        if (!Array.isArray(this.inventoryList) || this.inventoryList.length === 0) {
-          this.showToast('Daftar inventori kosong — import dibatalkan agar tidak membuat duplikat.', 'error');
-          this.playSound('error');
-          return;
-        }
-
-        // ---- FASE DRY-RUN: siapkan rencana tanpa mengubah state ----
-        const norm = (s) => String(s || '').replace(/\u00A0/g, ' ').trim().toLowerCase();
-        const plan = [];
-        const seenKeys = new Map(); // norm(name)|norm(supplier) -> index di plan (baris terakhir menang)
-
-        for (const row of parsed) {
-          const itemName = row.name;
-          const supplier = row.supplier || '';
-          const key = norm(itemName) + '|' + norm(supplier);
-          // Cocokkan nama + supplier (normalisasi, supplier kosong tetap bisa match)
-          let existing = this.inventoryList.find(
-            inv => norm(inv.name) === norm(itemName) && norm(inv.supplier) === norm(supplier)
-          );
-          const op = existing
-            ? { type: 'update', existingId: existing.id, row, existing }
-            : { type: 'create', existingId: null, row };
-          // Deduplikasi internal CSV: jika nama+supplier sama muncul lebih dari sekali,
-          // hanya baris terakhir yang diproses (ganti rencana sebelumnya) agar tidak membuat duplikat.
-          if (seenKeys.has(key)) {
-            plan[seenKeys.get(key)] = op;
-          } else {
-            seenKeys.set(key, plan.length);
-            plan.push(op);
-          }
-        }
-
-        // Hitung ulang dari rencana akhir (setelah dedup)
-        let newCount = 0;
-        let updateCount = 0;
-        for (const op of plan) {
-          if (op.type === 'create') newCount++;
-          else updateCount++;
-        }
-
-        // ---- KONFIRMASI SEBELUM EKSEKUSI ----
-        const konfirmasi = window.confirm(
-          `Ditemukan ${newCount} produk baru untuk di impor dan ${updateCount} produk akan menimpa/update produk lama, klik 'lanjutkan' jika produk yang di impor benar atau 'batal' jika tidak benar`
-        );
-        if (!konfirmasi) {
-          return;
-        }
-
-        // ---- EKSEKUSI BERDASARKAN RENCANA DRY-RUN ----
+        let updatedCount = 0;
         let addedCount = 0;
+
         const itemsForFirestore = [];
 
-        for (const op of plan) {
-          const { type, row, existing } = op;
+        parsed.forEach((row, idx) => {
           const itemName = row.name;
           const supplier = row.supplier || '';
           const categoryId = row.categoryId || '';
-          const priceEcer = Number(row.priceEcer) || 0;
-          const pricePartai = Number(row.pricePartai) || 0;
-          const priceAgen = Number(row.priceAgen) || 0;
-          const minOrderPartai = Number(row.minOrderPartai) || 0;
-          const minOrderAgen = Number(row.minOrderAgen) || 0;
-          const unit = row.unit || 'pcs';
-          const stock = Number(row.stock) || 0;
+          const priceEcer = row.priceEcer;
+          const pricePartai = row.pricePartai;
+          const priceAgen = row.priceAgen;
+          const minOrderPartai = row.minOrderPartai;
+          const minOrderAgen = row.minOrderAgen;
+          const unit = row.unit;
+          const stock = row.stock;
           const imageUrl = String(row.imageUrl || '').trim();
           const minStock = 5;
           // Ambil purchasePrice dari CSV jika tersedia, jika tidak biarkan 0 (jangan ambil dari priceEcer)
           const purchasePriceCsv = row.purchasePrice || row.hargaBeli || '';
-
-          if (type === 'update' && existing) {
+          // ✅ FIX: Cek dulu apakah produk dengan nama DAN supplier yang sama sudah ada di inventoryList
+          let existing = this.inventoryList.find(
+            inv =>
+              inv.name &&
+              inv.name.toLowerCase() === itemName.toLowerCase() &&
+              inv.supplier &&
+              inv.supplier.toLowerCase() === supplier.toLowerCase()
+          );
+          let itemId;
+          if (existing) {
             // Produk sudah ada, gunakan ID lama agar tidak menimpa atau membuat duplikat
+            itemId = existing.id;
+          } else {
+            // Produk baru, buat ID unik dengan timestamp agar tidak bertabrakan dengan produk lama
+            const nameSlug = slugify(itemName);
+            const supplierSlug = slugify(supplier || 'umum');
+            itemId = `${nameSlug}-${supplierSlug}-${Date.now().toString().slice(-4)}`;
+          }
+          console.log(`[TRACE IMPORT] Produk: ${row.name} | Kredit CSV: "${row['Kredit(Y/N)']}" | isCredit Value: ${row.isCredit} (Tipe: ${typeof row.isCredit})`);
+          console.log("[BULK-UPLOAD] ID:", row.id, "| purchasePrice:", row.purchasePrice);
+
+          // DEBUG: Lihat nilai dari CSV
+          console.log("CEK CSV ROW:", {
+            nama: row.name,
+            supplierDariCSV: row.supplier || '(kosong)',
+            imageUrlDariCSV: imageUrl,
+            minPartaiDariCSV: row.minOrderPartai,
+            minAgenDariCSV: row.minOrderAgen
+          });
+
+          // Cari item yang ada (cocokkan via nama + supplier - sudah dicari di atas)
+          if (existing) {
             const oldStock = Number(existing.stock || existing.stok || 0);
             existing.stock = stock;
             existing.stok = stock;
@@ -10340,19 +10317,12 @@ async loadMoreProducts() {
             existing.priceEcer = priceEcer;
             existing.pricePartai = pricePartai;
             existing.priceAgen = priceAgen;
-            existing.minOrderPartai = minOrderPartai;
-            existing.minOrderAgen = minOrderAgen;
             existing.unit = unit;
+            existing.category = categoryId;
+            existing.categoryId = categoryId;
+            existing.imageUrl = imageUrl;
+            existing.image = imageUrl;
             existing.minStock = minStock;
-            // Jangan timpa dengan kosong: pertahankan nilai lama jika CSV tidak mengisi
-            if (categoryId) {
-              existing.category = categoryId;
-              existing.categoryId = categoryId;
-            }
-            if (imageUrl) {
-              existing.imageUrl = imageUrl;
-              existing.image = imageUrl;
-            }
             existing.supplier = supplier || existing.supplier || '';
             existing.supplierName = supplier;
             existing.isCredit = row.isCredit;
@@ -10361,23 +10331,22 @@ async loadMoreProducts() {
             itemsForFirestore.push({
               id: existing.id,
               name: existing.name,
-              supplier: existing.supplier,
+              supplier: supplier || existing.supplier || '',
               supplierName: existing.supplierName || '',
               isCredit: existing.isCredit,
               categoryId: existing.categoryId || '',
               category: existing.category,
-              priceEcer: existing.priceEcer,
-              pricePartai: existing.pricePartai,
-              priceAgen: existing.priceAgen,
-              price: existing.priceEcer,
-              purchasePrice: Number(existing.purchasePrice) || 0,
-              minOrderPartai: Number(existing.minOrderPartai) || 0,
-              minOrderAgen: Number(existing.minOrderAgen) || 0,
+              priceEcer: Number(existing.priceEcer) || 0,
+              pricePartai: Number(existing.pricePartai) || 0,
+              priceAgen: Number(existing.priceAgen) || 0,
+              price: Number(existing.priceEcer) || 0,
+              minOrderPartai: minOrderPartai,
+              minOrderAgen: minOrderAgen,
               unit: existing.unit || 'pcs',
-              stock: existing.stock,
+              stock: Number(existing.stock) || 0,
               minStock: Number(existing.minStock) || 5,
-              imageUrl: existing.imageUrl,
-              image: existing.image,
+              imageUrl: imageUrl,
+              image: imageUrl,
               source: 'csv-import'
             });
 
@@ -10389,22 +10358,7 @@ async loadMoreProducts() {
               'Import CSV (Opname)',
               `Diperbarui via CSV Stok Opname (Harga: Rp ${priceEcer.toLocaleString()})`
             );
-          } else if (type === 'create' && itemName) {
-            // Produk baru, buat ID unik dan pasti tidak bentrok dengan yang sudah ada
-            let itemId;
-            let attempts = 0;
-            do {
-              const nameSlug = slugify(itemName);
-              const supplierSlug = slugify(supplier || 'umum');
-              itemId = `${nameSlug}-${supplierSlug}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-              attempts++;
-              if (attempts > 10) break;
-            } while (
-              this.inventoryList.some(inv => inv.id === itemId) ||
-              itemsForFirestore.some(it => it.id === itemId)
-            );
-
-            const purchasePrice = Number(purchasePriceCsv || 0);
+          } else if (itemName) {
             const newItemObj = {
               id: itemId,
               name: itemName,
@@ -10421,7 +10375,7 @@ async loadMoreProducts() {
               stock: stock,
               stok: stock,
               minStock: minStock,
-              purchasePrice: purchasePrice,
+              purchasePrice: Number(purchasePriceCsv || 0),
               isCountable: true,
               imageUrl: imageUrl,
               image: imageUrl,
@@ -10464,7 +10418,7 @@ async loadMoreProducts() {
               `Bahan baku baru ditambahkan dari file CSV`
             );
           }
-        }
+        });
 
         // ===== SINKRONISASI MASTER SUPPLIER OTOMATIS =====
         // Kumpulkan nama supplier unik dari CSV yang belum ada di suppliersList
