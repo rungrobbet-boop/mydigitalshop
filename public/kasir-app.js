@@ -10263,6 +10263,19 @@ async loadMoreProducts() {
           return;
         }
 
+        // Guard: pastikan inventoryList terisi sebelum matching
+        if (!Array.isArray(this.inventoryList) || this.inventoryList.length === 0) {
+          console.log('[IMPORT-CSV] inventoryList kosong, memuat ulang dari backend...');
+          await this.loadInventory();
+        }
+        if (!Array.isArray(this.inventoryList) || this.inventoryList.length === 0) {
+          this.showToast('Inventory kosong — impor dibatalkan. Tidak ada data referensi untuk matching.', 'error');
+          this.playSound('error');
+          return;
+        }
+
+        const norm = s => String(s || '').replace(/\u00A0/g, ' ').trim().toLowerCase();
+
         let updatedCount = 0;
         let addedCount = 0;
 
