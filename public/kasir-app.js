@@ -105,9 +105,10 @@ function parseCSV(text) {
 
     const trimmed = fields.map(f => f.trim());
 
-    // Validasi jumlah kolom - terima 11 (lama, tanpa Kredit) atau 12 (baru, dengan Kredit)
-    if (trimmed.length !== 11 && trimmed.length !== 12) {
-      const msg = 'Baris ' + (r + 1) + ': ' + trimmed.length + ' kolom (harus 11 atau 12), dilewati';
+    // Validasi jumlah kolom - terima 8 (export stok opname: name,supplier,categoryId,priceEcer,pricePartai,priceAgen,stock,unit),
+    // 11 (lama, tanpa Kredit) atau 12 (baru, dengan Kredit)
+    if (trimmed.length !== 8 && trimmed.length !== 11 && trimmed.length !== 12) {
+      const msg = 'Baris ' + (r + 1) + ': ' + trimmed.length + ' kolom (harus 8, 11 atau 12), dilewati';
       errors.push(msg);
       console.log('[parseCSV] ' + msg, trimmed);
       continue;
@@ -118,8 +119,8 @@ function parseCSV(text) {
       row[h] = trimmed[idx] || '';
     });
 
-    if (!row.name || !row.categoryId) {
-      const msg = "Baris " + (r + 1) + ": 'name' dan 'categoryId' wajib diisi, dilewati";
+    if (!row.name) {
+      const msg = "Baris " + (r + 1) + ": 'name' wajib diisi, dilewati";
       errors.push(msg);
       console.log('[parseCSV] ' + msg, row);
       continue;
@@ -148,9 +149,9 @@ function parseCSV(text) {
     // Tambahkan log untuk memastikan logika berjalan
     console.log(`[LOGIKA KREDIT] Supplier: "${supplierName}" | Kredit CSV: "${kreditRaw}" | Hasil isCredit: ${isCreditValue}`);
     parsed.push({
-      name: String(row.name || ''),
-      supplier: String(row.supplier || ''),
-      categoryId: String(row.categoryId || ''),
+      name: String(row.name || '').replace(/\u00A0/g, ' ').trim(),
+      supplier: String(row.supplier || '').replace(/\u00A0/g, ' ').trim(),
+      categoryId: String(row.categoryId || '').trim(),
       priceEcer: Number(row.priceEcer) || 0,
       pricePartai: Number(row.pricePartai) || 0,
       priceAgen: Number(row.priceAgen) || 0,
@@ -159,6 +160,7 @@ function parseCSV(text) {
       unit: String(row.unit || 'pcs'),
       stock: Number(row.stock) || 0,
       imageUrl: String(row.imageUrl || '').trim(),
+      purchasePrice: Number(row.purchasePrice || row.hargaBeli) || 0,
       kredit: String(isCreditValue ? 'Y' : 'N'),
       isCredit: isCreditValue,
       createdAt: new Date().toISOString(),
