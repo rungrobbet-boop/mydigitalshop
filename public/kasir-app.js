@@ -312,6 +312,13 @@ window.kasirApp = () => ({
   editModalInput: 0,             // input sementara banner
   autoJournalShiftDiff: false,  // ✅ FITUR-1: toggle auto-jurnal selisih kas close shift (sync dari site_config)
 
+  // === STOK OPNAME (Tahap E1: state + UI; handler simpan di E2) ===
+  showStokOpnameModal: false,
+  stokOpnameRows: [],            // { id, name, supplier, categoryId, unit, stockAwal, minStock, stockFisik: '', keterangan: '' }
+  stokOpnameSearch: '',
+  stokOpnameCategoryFilter: 'semua',
+  stokOpnamePinVerified: false,
+
   // Modal State
   paymentModal: false,
   cashModal: false,
@@ -8158,6 +8165,66 @@ async loadMoreProducts() {
     }
 
     return this.updateStok(this.selectedStockItem.id, this.newStockValue, reason, this.stockChangeType);
+  },
+
+  // === STOK OPNAME (Tahap E1: pembuka, tutup, filter, hitungan turunan; handler simpan di E2) ===
+  openStokOpnameModal() {
+    const list = Array.isArray(this.inventoryList) ? this.inventoryList : [];
+    this.stokOpnameRows = list.map(inv => ({
+      id: inv.id,
+      name: inv.name || '',
+      supplier: inv.supplier || inv.supplierName || '',
+      categoryId: inv.categoryId || inv.category || '',
+      unit: inv.unit || 'pcs',
+      stockAwal: Number(inv.stock ?? inv.stok ?? 0) || 0,
+      minStock: Number(inv.minStock) || 5,
+      stockFisik: '',
+      keterangan: '',
+    }));
+    this.stokOpnameSearch = '';
+    this.stokOpnameCategoryFilter = 'semua';
+    this.stokOpnamePinVerified = false;
+    this.showStokOpnameModal = true;
+  },
+
+  closeStokOpnameModal() {
+    this.showStokOpnameModal = false;
+    this.stokOpnameRows = [];
+    this.stokOpnameSearch = '';
+    this.stokOpnameCategoryFilter = 'semua';
+    this.stokOpnamePinVerified = false;
+  },
+
+  getStokOpnameFilteredRows() {
+    const q = String(this.stokOpnameSearch || '').trim().toLowerCase();
+    const cat = this.stokOpnameCategoryFilter || 'semua';
+    return (this.stokOpnameRows || []).filter(r => {
+      if (cat !== 'semua' && String(r.categoryId || '') !== String(cat)) return false;
+      if (!q) return true;
+      return String(r.name || '').toLowerCase().includes(q)
+        || String(r.supplier || '').toLowerCase().includes(q);
+    });
+  },
+
+  getStokOpnameSelisih(row) {
+    const fisik = row.stockFisik === '' || row.stockFisik === null || row.stockFisik === undefined
+      ? null : Number(row.stockFisik);
+    if (fisik === null || Number.isNaN(fisik)) return null;
+    return fisik - Number(row.stockAwal || 0);
+  },
+
+  getStokOpnameChangedCount() {
+    return (this.stokOpnameRows || []).filter(r => {
+      const s = this.getStokOpnameSelisih(r);
+      return s !== null && s !== 0;
+    }).length;
+  },
+
+  getStokOpnameTotalDiff() {
+    return (this.stokOpnameRows || []).reduce((acc, r) => {
+      const s = this.getStokOpnameSelisih(r);
+      return acc + (s === null ? 0 : s);
+    }, 0);
   },
 
   async toggleCountable(item) {

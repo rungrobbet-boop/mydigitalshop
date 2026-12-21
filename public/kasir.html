@@ -3587,10 +3587,38 @@
                   x-text="pendingApprovals.filter(a => a.status === 'pending').length">
                 </span>
               </button>
+              <button
+                type="button"
+                @click="accountingTab = 'opname'"
+                :class="accountingTab === 'opname' ? 'bg-white text-stone-900 font-black shadow-xs' : 'text-stone-500 font-bold'"
+                class="px-4 py-2 rounded-xl text-xs transition cursor-pointer flex items-center gap-2 relative">
+                <i class="fa-solid fa-clipboard-list text-xs"></i>
+                <span>Stok Opname</span>
+              </button>
             </div>
 
             <div class="text-xs text-stone-500 font-mono">
               Periode: <strong class="text-stone-800" x-text="new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })"></strong>
+            </div>
+          </div>
+
+          <!-- TAMPILAN: STOK OPNAME (Tahap E1: UI + filter; simpan di E2) -->
+          <div x-show="accountingTab === 'opname'" class="space-y-6">
+            <div class="bg-white rounded-3xl p-6 border border-stone-200 shadow-xs">
+              <div class="flex items-center gap-3">
+                <i class="fa-solid fa-clipboard-list text-emerald-600 text-xl"></i>
+                <div>
+                  <h4 class="font-extrabold text-stone-900 text-base">Stok Opname</h4>
+                  <p class="text-xs text-stone-500 mt-0.5">Audit stok massal — ubah stok fisik dan catat selisih.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                @click="openStokOpnameModal()"
+                class="mt-4 min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition shadow-xs cursor-pointer">
+                <i class="fa-solid fa-plus text-xs"></i>
+                <span>Buka Stok Opname</span>
+              </button>
             </div>
           </div>
 
@@ -5445,7 +5473,158 @@
     </div>
   </div>
 
-  <!-- MODAL H: MODAL TAMBAH ITEM INVENTORI BARU -->
+<!-- MODAL STOK OPNAME (Tahap E1: UI + filter; handler simpan di E2) -->
+<div
+  x-show="showStokOpnameModal"
+  x-cloak
+  class="fixed inset-0 z-[99998] overflow-y-auto bg-black/50 backdrop-blur-sm flex items-start sm:items-center justify-center p-4 py-8 sm:py-6"
+  @click.self="closeStokOpnameModal()">
+  <div
+    @click.away="closeStokOpnameModal()"
+    class="bg-white rounded-3xl max-w-[95vw] max-h-[90vh] w-full p-4 sm:p-6 shadow-2xl border border-stone-200 relative transition-all flex flex-col sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:max-w-5xl sm:rounded-2xl z-[99999]"
+    x-cloak>
+
+    <button
+      type="button"
+      @click="closeStokOpnameModal()"
+      class="absolute top-4 right-4 w-9 h-9 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-500 flex items-center justify-center transition">
+      <i class="fa-solid fa-xmark text-sm"></i>
+    </button>
+
+    <div class="flex items-center gap-3 pb-2 border-b border-stone-100">
+      <div class="w-10 h-10 rounded-2xl bg-blue-500 text-white flex items-center justify-center text-lg shadow-md">
+        <i class="fa-solid fa-clipboard-list"></i>
+      </div>
+      <div>
+        <h4 class="font-extrabold text-stone-900 text-base">Stok Opname</h4>
+        <p class="text-xs text-stone-500 font-medium">Audit stok massal — ubah stok fisik dan catat selisih per produk.</p>
+      </div>
+    </div>
+
+    <!-- Toolbar -->
+    <div class="mt-4 space-y-3">
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <div class="sm:col-span-7 relative">
+          <label class="block text-[10px] font-bold text-stone-500 uppercase mb-1">Pencarian</label>
+          <input
+            type="text"
+            x-model="stokOpnameSearch"
+            placeholder="Cari nama atau supplier..."
+            class="w-full h-10 px-3 rounded-xl border border-stone-300 bg-stone-50 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+        </div>
+        <div class="sm:col-span-4 relative">
+          <label class="block text-[10px] font-bold text-stone-500 uppercase mb-1">Kategori</label>
+          <select
+            x-model="stokOpnameCategoryFilter"
+            class="w-full h-10 px-3 rounded-xl border border-stone-300 bg-stone-50 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="semua">Semua Kategori</option>
+            <template
+              x-for="cat in (categories || []).filter(c => c.id !== 'semua')"
+              :key="cat.id"
+              :value="cat.id">
+              <span x-text="cat.name"></span>
+            </template>
+          </select>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          @click="stokOpnameSearch = ''; stokOpnameCategoryFilter = 'semua'"
+          class="min-h-[36px] px-3 rounded-xl border border-stone-300 bg-stone-50 text-stone-700 text-xs font-bold hover:bg-stone-100 transition cursor-pointer">
+          Reset Filter
+        </button>
+        <span class="px-2 py-1 rounded bg-stone-100 text-stone-600 text-[10px] font-bold"
+              x-text="getStokOpnameFilteredRows().length + ' dari ' + stokOpnameRows.length + ' produk'"></span>
+      </div>
+    </div>
+
+    <!-- Tabel / daftar (scroll) -->
+    <div class="mt-3 flex-1 min-h-0 overflow-y-auto border border-stone-200 rounded-2xl">
+      <table class="w-full text-sm border-collapse">
+        <thead>
+          <tr class="text-[10px] font-bold text-stone-500 uppercase border-b border-stone-200">
+            <th class="text-left px-3 py-2 hidden sm:table-cell">Nama Produk</th>
+            <th class="text-left px-3 py-2 hidden sm:table-cell">Supplier</th>
+            <th class="text-left px-3 py-2 hidden sm:table-cell">Kategori</th>
+            <th class="text-left px-3 py-2 hidden sm:table-cell">Unit</th>
+            <th class="text-right px-3 py-2">Stok Sistem</th>
+            <th class="text-right px-3 py-2">Stok Fisik</th>
+            <th class="text-right px-3 py-2">Selisih</th>
+            <th class="text-left px-3 py-2">Keterangan</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-stone-100">
+          <template
+            x-for="row in getStokOpnameFilteredRows()"
+            :key="row.id">
+            <tr class="hover:bg-stone-50 transition group">
+              <td class="px-3 py-3">
+                <div class="font-bold text-stone-900 text-xs" x-text="row.name"></div>
+                <div class="text-[10px] text-stone-500 mt-0.5" x-text="row.supplier + ' • ' + getCategoryName(row.categoryId) + ' • ' + row.unit"></div>
+              </td>
+              <td class="hidden sm:table-cell px-3 py-3 text-[10px] text-stone-600" x-text="row.supplier || '—'"></td>
+              <td class="hidden sm:table-cell px-3 py-3 text-[10px] text-stone-600" x-text="getCategoryName(row.categoryId) || '—'"></td>
+              <td class="hidden sm:table-cell px-3 py-3 text-[10px] text-stone-600" x-text="row.unit"></td>
+              <td class="px-3 py-3 text-right">
+                <div class="text-xs font-mono font-bold text-stone-700" x-text="row.stockAwal + ' ' + row.unit"></div>
+                <div class="text-[10px] text-stone-400" x-text="'min: ' + row.minStock + ' ' + row.unit"></div>
+              </td>
+              <td class="px-3 py-3 text-right">
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  x-model="row.stockFisik"
+                  :placeholder="String(row.stockAwal)"
+                  class="w-20 h-9 px-2 rounded-xl border border-stone-300 text-right text-xs font-mono font-bold text-stone-900 focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+              </td>
+              <td class="px-3 py-3 text-right">
+                <span
+                  class="text-xs font-mono font-bold text-right"
+                  x-text="getStokOpnameSelisih(row) === null ? '—' : (getStokOpnameSelisih(row) > 0 ? '+' : '') + getStokOpnameSelisih(row)"
+                  :class="getStokOpnameSelisih(row) === null || getStokOpnameSelisih(row) === 0 ? 'text-stone-400' : (getStokOpnameSelisih(row) > 0 ? 'text-emerald-700' : 'text-red-700')"></span>
+              </td>
+              <td class="px-3 py-3">
+                <input
+                  type="text"
+                  x-model="row.keterangan"
+                  placeholder="Alasan selisih (wajib jika selisih ≠ 0)"
+                  :disabled="getStokOpnameSelisih(row) === null || getStokOpnameSelisih(row) === 0"
+                  class="w-full h-9 px-2 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-stone-50 disabled:text-stone-400"/>
+              </td>
+            </tr>
+          </template>
+          <tr x-show="getStokOpnameFilteredRows().length === 0" class="text-center py-8">
+            <td class="col-span-8 text-stone-400 text-xs">Tidak ada produk yang cocok.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Footer -->
+    <div class="mt-3 border-t border-stone-200 pt-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div class="text-[11px] font-bold text-stone-600"
+           x-text="getStokOpnameChangedCount() + ' produk berubah, total selisih ' + (getStokOpnameTotalDiff() > 0 ? '+' : '') + getStokOpnameTotalDiff() + ' unit'"></div>
+      <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
+        <button
+          type="button"
+          @click="closeStokOpnameModal()"
+          class="min-h-[40px] px-4 rounded-xl border border-stone-300 hover:bg-stone-100 text-stone-700 font-bold text-xs transition cursor-pointer">
+          Batal
+        </button>
+        <button
+          type="button"
+          disabled
+          class="min-h-[40px] px-4 rounded-xl bg-stone-200 text-stone-500 font-extrabold text-xs cursor-not-allowed transition">
+          Simpan Stok Opname
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL H: MODAL TAMBAH ITEM INVENTORI BARU -->
   <div 
     x-cloak 
     x-show="addInventoryModal" 
