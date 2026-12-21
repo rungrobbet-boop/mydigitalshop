@@ -5664,7 +5664,8 @@
         </button>
         <button
           type="button"
-          disabled
+          @click="simpanStokOpname()"
+          :disabled="getStokOpnameChangedCount() === 0"
           class="min-h-[40px] px-4 rounded-xl bg-stone-200 text-stone-500 font-extrabold text-xs cursor-not-allowed transition">
           Simpan Stok Opname
         </button>

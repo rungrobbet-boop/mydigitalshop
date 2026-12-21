@@ -8242,6 +8242,122 @@ async loadMoreProducts() {
     return Array.from(seen.values()).sort((a, b) => String(a.name).localeCompare(String(b.name)));
   },
 
+  // === STOK OPNAME (Tahap E2: handler simpan + PIN gate + validasi; FIFO/jurnal di E4) ===
+  async simpanStokOpname() {
+    const changed = (this.stokOpnameRows || []).filter(r => {
+      const s = this.getStokOpnameSelisih(r);
+      return s !== null && s !== 0;
+    });
+
+    if (changed.length === 0) {
+      this.showToast('Tidak ada perubahan stok', 'error');
+      return;
+    }
+
+    for (const r of changed) {
+      const n = Number(r.stockFisik);
+      if (!Number.isFinite(n) || n < 0) {
+        this.showToast('Stok fisik tidak valid pada baris ' + r.name, 'error');
+        return;
+      }
+      if (!String(r.keterangan || '').trim()) {
+        this.showToast('Keterangan selisih wajib diisi untuk baris yang berubah', 'error');
+        return;
+      }
+      if (!this.inventoryList.find(i => i.id === r.id)) {
+        this.showToast('Produk tidak ditemukan: ' + r.name, 'error');
+        return;
+      }
+    }
+
+    // 🔒 PIN GATE — satu kali per sesi modal, tidak per baris
+    if (!this.stokOpnamePinVerified) {
+      const pinOk = await this.requestSupervisorPin(
+        'STOK OPNAME',
+        'Simpan perubahan stok massal'
+      );
+      if (!pinOk) {
+        this.showToast('Stok Opname dibatalkan', 'notify');
+        return;
+      }
+      this.stokOpnamePinVerified = true;
+    }
+
+    const totalDiff = changed.reduce((a, r) => a + (this.getStokOpnameSelisih(r) || 0), 0);
+    if (!window.confirm('Akan memperbarui stok ' + changed.length + ' produk (total selisih ' + (totalDiff > 0 ? '+' : '') + totalDiff + ' unit). Lanjutkan?')) return;
+
+    const batch = FB_FS ? FB_FS.batch() : null;
+
+    try {
+      for (const r of changed) {
+        const inv = this.inventoryList.find(i => i.id === r.id);
+        const oldStock = Number(inv.stock ?? inv.stok ?? 0) || 0;
+        const newStock = Number(r.stockFisik);
+
+        // Firestore — update partial (merge), hanya stock/stok
+        if (batch) {
+          batch.set(FB_FS.collection('products').doc(r.id), {
+            stock: newStock,
+            stok: newStock
+          }, { merge: true });
+        }
+
+        // RTDB /inventory/{id} — _fbSet full replace, tulis objek lengkap pola updateStok
+        if (this._fbDb && this._fbSet && this._fbRef) {
+          await this._fbSet(this._fbRef(this._fbDb, 'inventory/' + r.id), {
+            id: inv.id,
+            stok: newStock,
+            stock: newStock,
+            name: inv.name,
+            category: inv.category || inv.categoryId || '',
+            categoryId: inv.categoryId || '',
+            minStock: Number(inv.minStock) || 5,
+            unit: inv.unit || 'pcs',
+            purchasePrice: Number(inv.purchasePrice) || 0,
+            priceEcer: Number(inv.priceEcer) || 0,
+            pricePartai: Number(inv.pricePartai) || 0,
+            priceAgen: Number(inv.priceAgen) || 0,
+            minOrderPartai: Number(inv.minOrderPartai) || 0,
+            minOrderAgen: Number(inv.minOrderAgen) || 0,
+            supplier: inv.supplier || '',
+            supplierName: inv.supplierName || '',
+            isCredit: inv.isCredit,
+            isCountable: inv.isCountable !== false,
+            imageUrl: inv.imageUrl || '',
+            image: inv.image || '',
+            isReadyToSell: inv.isReadyToSell !== false,
+            lastUpdate: Date.now()
+          });
+        }
+
+        this.addInventoryLog(
+          inv.name,
+          oldStock,
+          newStock,
+          inv.unit || 'pcs',
+          'opname',
+          'Stok Opname: ' + String(r.keterangan || '').trim()
+        );
+
+        inv.stock = newStock;
+        inv.stok = newStock;
+      }
+
+      if (batch) {
+        await batch.commit();
+      }
+    } catch (e) {
+      console.error('Gagal menyimpan Stok Opname:', e);
+      this.showToast('Gagal menyimpan Stok Opname: ' + e.message, 'error');
+      return;
+    }
+
+    await this.listenMenuItems();
+    this.showToast('Stok Opname berhasil: ' + changed.length + ' produk diperbarui', 'success');
+    this.playSound('success');
+    this.closeStokOpnameModal();
+  },
+
   async toggleCountable(item) {
     if (!item) return;
     const newCountable = item.isCountable === false ? true : false;
