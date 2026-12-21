@@ -10283,15 +10283,18 @@ async loadMoreProducts() {
         const norm = s => String(s || '').replace(/\u00A0/g, ' ').trim().toLowerCase();
 
         // === FASE DRY-RUN: bangun rencana tanpa memutasi state / DB ===
-        const plan = [];
+        // Dedup internal CSV: baris dengan norm(name)+norm(supplier) identik hanya diproses sekali, baris terakhir menang
+        const planMap = new Map();
         parsed.forEach((row) => {
-          const itemName = row.name;
           const supplier = row.supplier || '';
+          const supplierKey = norm(supplier);
+          const key = norm(row.name) + '|' + supplierKey;
           const existing = this.inventoryList.find(
-            inv => norm(inv.name) === norm(itemName) && norm(inv.supplier) === norm(supplier)
+            inv => norm(inv.name) === norm(row.name) && norm(inv.supplier) === supplierKey
           );
-          plan.push({ type: existing ? 'update' : 'create', existing, row });
+          planMap.set(key, { type: existing ? 'update' : 'create', existing, row });
         });
+        const plan = Array.from(planMap.values());
 
         let newCount = 0;
         let updateCount = 0;
@@ -10335,10 +10338,16 @@ async loadMoreProducts() {
             existing.pricePartai = Number(row.pricePartai) || 0;
             existing.priceAgen = Number(row.priceAgen) || 0;
             existing.unit = row.unit || 'pcs';
-            existing.categoryId = row.categoryId || '';
-            existing.category = existing.categoryId;
-            existing.imageUrl = row.imageUrl || '';
-            existing.image = existing.imageUrl;
+            const csvCategoryId = String(row.categoryId || '').trim();
+            if (csvCategoryId !== '') {
+              existing.categoryId = csvCategoryId;
+              existing.category = csvCategoryId;
+            }
+            const csvImageUrl = String(row.imageUrl || '').trim();
+            if (csvImageUrl !== '') {
+              existing.imageUrl = csvImageUrl;
+              existing.image = csvImageUrl;
+            }
             existing.minStock = 5;
             existing.minOrderPartai = Number(row.minOrderPartai) || 0;
             existing.minOrderAgen = Number(row.minOrderAgen) || 0;
