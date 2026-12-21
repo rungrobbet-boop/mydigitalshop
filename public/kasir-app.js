@@ -10307,77 +10307,44 @@ async loadMoreProducts() {
         let addedCount = 0;
 
         const itemsForFirestore = [];
+        const generatedIds = new Set();
 
-        parsed.forEach((row, idx) => {
+        // === EKSEKUSI: hanya memakai plan (tanpa matching ulang) ===
+        for (const op of plan) {
+          const row = op.row;
           const itemName = row.name;
           const supplier = row.supplier || '';
           const categoryId = row.categoryId || '';
-          const priceEcer = row.priceEcer;
-          const pricePartai = row.pricePartai;
-          const priceAgen = row.priceAgen;
-          const minOrderPartai = row.minOrderPartai;
-          const minOrderAgen = row.minOrderAgen;
-          const unit = row.unit;
-          const stock = row.stock;
-          const imageUrl = String(row.imageUrl || '').trim();
           const minStock = 5;
-          // Ambil purchasePrice dari CSV jika tersedia, jika tidak biarkan 0 (jangan ambil dari priceEcer)
-          const purchasePriceCsv = row.purchasePrice || row.hargaBeli || '';
-          // ✅ FIX: Cek dulu apakah produk dengan nama DAN supplier yang sama sudah ada di inventoryList
-          let existing = this.inventoryList.find(
-            inv =>
-              inv.name &&
-              inv.name.toLowerCase() === itemName.toLowerCase() &&
-              inv.supplier &&
-              inv.supplier.toLowerCase() === supplier.toLowerCase()
-          );
-          let itemId;
-          if (existing) {
-            // Produk sudah ada, gunakan ID lama agar tidak menimpa atau membuat duplikat
-            itemId = existing.id;
-          } else {
-            // Produk baru, buat ID unik dengan timestamp agar tidak bertabrakan dengan produk lama
-            const nameSlug = slugify(itemName);
-            const supplierSlug = slugify(supplier || 'umum');
-            itemId = `${nameSlug}-${supplierSlug}-${Date.now().toString().slice(-4)}`;
-          }
-          console.log(`[TRACE IMPORT] Produk: ${row.name} | Kredit CSV: "${row['Kredit(Y/N)']}" | isCredit Value: ${row.isCredit} (Tipe: ${typeof row.isCredit})`);
-          console.log("[BULK-UPLOAD] ID:", row.id, "| purchasePrice:", row.purchasePrice);
+          const purchasePriceCsv = Number(row.purchasePrice || row.hargaBeli) || 0;
 
-          // DEBUG: Lihat nilai dari CSV
-          console.log("CEK CSV ROW:", {
-            nama: row.name,
-            supplierDariCSV: row.supplier || '(kosong)',
-            imageUrlDariCSV: imageUrl,
-            minPartaiDariCSV: row.minOrderPartai,
-            minAgenDariCSV: row.minOrderAgen
-          });
-
-          // Cari item yang ada (cocokkan via nama + supplier - sudah dicari di atas)
-          if (existing) {
+          if (op.type === 'update') {
+            const existing = op.existing;
             const oldStock = Number(existing.stock || existing.stok || 0);
-            existing.stock = stock;
-            existing.stok = stock;
-            // JANGAN timpa existing.purchasePrice dengan priceEcer dari CSV.
-            // purchasePrice dipertahankan dari database asli (Harga Beli).
-            existing.priceEcer = priceEcer;
-            existing.pricePartai = pricePartai;
-            existing.priceAgen = priceAgen;
-            existing.unit = unit;
-            existing.category = categoryId;
-            existing.categoryId = categoryId;
-            existing.imageUrl = imageUrl;
-            existing.image = imageUrl;
-            existing.minStock = minStock;
-            existing.supplier = supplier || existing.supplier || '';
-            existing.supplierName = supplier;
+            const newStock = Number(row.stock) || 0;
+            existing.stock = newStock;
+            existing.stok = newStock;
+            // JANGAN timpa existing.purchasePrice (Harga Beli asli dari database)
+            existing.priceEcer = Number(row.priceEcer) || 0;
+            existing.pricePartai = Number(row.pricePartai) || 0;
+            existing.priceAgen = Number(row.priceAgen) || 0;
+            existing.unit = row.unit || 'pcs';
+            existing.categoryId = row.categoryId || '';
+            existing.category = existing.categoryId;
+            existing.imageUrl = row.imageUrl || '';
+            existing.image = existing.imageUrl;
+            existing.minStock = 5;
+            existing.minOrderPartai = Number(row.minOrderPartai) || 0;
+            existing.minOrderAgen = Number(row.minOrderAgen) || 0;
+            existing.supplier = row.supplier || existing.supplier || '';
+            existing.supplierName = existing.supplier;
             existing.isCredit = row.isCredit;
             updatedCount++;
 
             itemsForFirestore.push({
               id: existing.id,
               name: existing.name,
-              supplier: supplier || existing.supplier || '',
+              supplier: existing.supplier || '',
               supplierName: existing.supplierName || '',
               isCredit: existing.isCredit,
               categoryId: existing.categoryId || '',
@@ -10386,45 +10353,53 @@ async loadMoreProducts() {
               pricePartai: Number(existing.pricePartai) || 0,
               priceAgen: Number(existing.priceAgen) || 0,
               price: Number(existing.priceEcer) || 0,
-              minOrderPartai: minOrderPartai,
-              minOrderAgen: minOrderAgen,
+              minOrderPartai: Number(existing.minOrderPartai) || 0,
+              minOrderAgen: Number(existing.minOrderAgen) || 0,
               unit: existing.unit || 'pcs',
               stock: Number(existing.stock) || 0,
               minStock: Number(existing.minStock) || 5,
-              imageUrl: imageUrl,
-              image: imageUrl,
+              purchasePrice: Number(existing.purchasePrice) || 0,
+              imageUrl: existing.imageUrl || '',
+              image: existing.imageUrl || '',
               source: 'csv-import'
             });
 
             this.addInventoryLog(
               existing.name,
               oldStock,
-              stock,
+              newStock,
               existing.unit,
               'Import CSV (Opname)',
-              `Diperbarui via CSV Stok Opname (Harga: Rp ${priceEcer.toLocaleString()})`
+              `Diperbarui via CSV Stok Opname (Harga: Rp ${(Number(row.priceEcer) || 0).toLocaleString()})`
             );
-          } else if (itemName) {
+          } else {
+            let itemId;
+            do {
+              itemId = `${slugify(itemName)}-${slugify(supplier || 'umum')}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+            } while (this.inventoryList.some(i => i.id === itemId) || generatedIds.has(itemId));
+            generatedIds.add(itemId);
+
+            const newStock = Number(row.stock) || 0;
             const newItemObj = {
               id: itemId,
               name: itemName,
               supplier: supplier,
               categoryId: categoryId,
               category: categoryId,
-              priceEcer: priceEcer,
-              price: priceEcer,
-              pricePartai: pricePartai,
-              priceAgen: priceAgen,
-              minOrderPartai: minOrderPartai,
-              minOrderAgen: minOrderAgen,
-              unit: unit,
-              stock: stock,
-              stok: stock,
+              priceEcer: Number(row.priceEcer) || 0,
+              price: Number(row.priceEcer) || 0,
+              pricePartai: Number(row.pricePartai) || 0,
+              priceAgen: Number(row.priceAgen) || 0,
+              minOrderPartai: Number(row.minOrderPartai) || 0,
+              minOrderAgen: Number(row.minOrderAgen) || 0,
+              unit: row.unit || 'pcs',
+              stock: newStock,
+              stok: newStock,
               minStock: minStock,
-              purchasePrice: Number(purchasePriceCsv || 0),
+              purchasePrice: purchasePriceCsv,
               isCountable: true,
-              imageUrl: imageUrl,
-              image: imageUrl,
+              imageUrl: row.imageUrl || '',
+              image: row.imageUrl || '',
               source: 'csv-import',
               supplierName: supplier,
               isCredit: row.isCredit
@@ -10458,13 +10433,13 @@ async loadMoreProducts() {
             this.addInventoryLog(
               itemName,
               0,
-              stock,
-              unit,
+              newStock,
+              row.unit || 'pcs',
               'Import CSV (Baru)',
-              `Bahan baku baru ditambahkan dari file CSV`
+              'Bahan baku baru ditambahkan dari file CSV'
             );
           }
-        });
+        }
 
         // ===== SINKRONISASI MASTER SUPPLIER OTOMATIS =====
         // Kumpulkan nama supplier unik dari CSV yang belum ada di suppliersList
@@ -10550,8 +10525,6 @@ async loadMoreProducts() {
               writeCount++;
             });
 
-            // ✅ Log ketat sebelum commit
-            console.log("CEK URL GAMBAR SEBELUM SIMPAN:", itemsForFirestore[0]?.imageUrl);
             console.log("Mencoba menulis ke Firestore...", batch);
             this.showToast('Sedang mengunggah ke Firestore, mohon tunggu...', 'notify');
             await batch.commit();
@@ -10587,22 +10560,22 @@ async loadMoreProducts() {
                 if (itemsForFirestore.length > 0 && this._fbDb && this._fbRef && this._fbGet && this._fbSet) {
                   try {
                     for (const item of itemsForFirestore) {
-                      const invItem = this.inventoryList.find(i => i.id === item.id);
-                      if (invItem && invItem.purchasePrice) {
-                        const batchRef = this._fbRef(this._fbDb, `stock_batches/${invItem.id}`);
+                      const costPerUnit = Number(item.purchasePrice) || 0;
+                      if (item.id && costPerUnit) {
+                        const batchRef = this._fbRef(this._fbDb, `stock_batches/${item.id}`);
                         const snap = await this._fbGet(batchRef);
                         const batchesData = snap.val() || {};
                         for (const [batchId, b] of Object.entries(batchesData || {})) {
                           if (b && typeof b === 'object') {
-                            await this._fbSet(this._fbRef(this._fbDb, `stock_batches/${invItem.id}/${batchId}`), {
+                            await this._fbSet(this._fbRef(this._fbDb, `stock_batches/${item.id}/${batchId}`), {
                               ...b,
-                              costPerUnit: Number(invItem.purchasePrice) || 0,
+                              costPerUnit: costPerUnit,
                               syncedAt: Date.now(),
                               syncedFrom: 'purchasePrice-csv-import'
                             });
                           }
                         }
-                        console.log(`[BULK-UPLOAD] costPerUnit di stock_batches/${invItem.id} diperbarui dari purchasePrice`);
+                        console.debug(`[stock_batches] costPerUnit ${item.id} disinkronkan dari purchasePrice`);
                       }
                     }
                   } catch (e) {
@@ -10647,7 +10620,7 @@ async loadMoreProducts() {
                   imageUrl: item.imageUrl || '',
                   image: item.imageUrl || '',
                   source: 'csv-import',
-                  });
+                });
               }
               console.log(`[IMPORT-CSV] ✅ ${itemsForFirestore.length} produk ditulis ke RTDB '/inventory'`);
               this.showToast(`Import Berhasil! (${updatedCount} diperbarui, ${addedCount} baru, disimpan ke RTDB)`, 'success');
