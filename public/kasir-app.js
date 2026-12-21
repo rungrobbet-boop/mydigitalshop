@@ -2309,7 +2309,7 @@ async loadMoreProducts() {
   formatCategoryName(catId) {
     if (!catId) return 'Tanpa Kategori';
     return String(catId)
-      .split('-')
+      .split(/[\s_-]+/)
       .map(word => word.charAt(0).toUpperCase() + word.slice(1))
       .join(' ');
   },
@@ -2350,15 +2350,6 @@ async loadMoreProducts() {
 
   /** Sinkronkan kategori menu hanya dari menuList (Firestore products) — tidak ada localStorage F&B */
   syncCategoriesWithMainStore() {
-    const catMapping = {
-      'cat-besi': 'Besi & Baja Ringan',
-      'cat-semen': 'Semen & Pasir',
-      'cat-cat': 'Cat Finishing',
-      'cat-keramik': 'Keramik & Lantai',
-      'cat-atap': 'Atap & Plafon',
-      'cat-plumbing': 'Plumbing & Sanitari'
-    };
-
     let catList = [{ id: 'semua', name: 'Semua' }];
     
     this.menuList.forEach(m => {
@@ -2366,7 +2357,7 @@ async loadMoreProducts() {
       if (rawId && !catList.some(c => c.id === rawId)) {
         catList.push({ 
           id: rawId, 
-          name: catMapping[rawId] || rawId.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+          name: this.formatCategoryName(rawId)
         });
       }
     });
@@ -10607,6 +10598,7 @@ async loadMoreProducts() {
 
             // ✅ Refresh state setelah import agar UI langsung terupdate
             await this.listenMenuItems();
+            this.syncCategoriesWithMainStore();
 
           } catch (e) {
             console.error('[IMPORT-CSV] Gagal tulis Firestore products:', e);
