@@ -3470,7 +3470,7 @@
             <p class="text-xs text-stone-500 mt-0.5">Penghitungan HPP Bahan Baku otomatis, Laba Rugi (P&amp;L), Neraca, Arus Kas &amp; Jurnal Umum</p>
           </div>
 
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
             <button 
               type="button"
               @click="openJournalFormModal()" 
@@ -5520,9 +5520,8 @@
             <option value="semua">Semua Kategori</option>
             <template
               x-for="cat in getStokOpnameCategories()"
-              :key="cat.id"
-              :value="cat.id">
-              <option x-text="cat.name"></option>
+              :key="cat.id">
+              <option :value="cat.id" x-text="cat.name"></option>
             </template>
           </select>
         </div>
@@ -5539,8 +5538,8 @@
       </div>
     </div>
 
-    <!-- Tabel / daftar (scroll) -->
-    <div class="mt-3 flex-1 min-h-0 overflow-y-auto border border-stone-200 rounded-2xl">
+    <!-- Tabel desktop: 8 kolom penuh (hidden di mobile) -->
+    <div class="mt-3 flex-1 min-h-0 overflow-y-auto border border-stone-200 rounded-2xl hidden sm:block">
       <table class="w-full text-sm border-collapse">
         <thead>
           <tr class="text-[10px] font-bold text-stone-500 uppercase border-b border-stone-200">
@@ -5594,25 +5593,62 @@
                   class="w-full h-9 px-2 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-stone-50 disabled:text-stone-400"/>
               </td>
             </tr>
-
-            <!-- Baris Keterangan full-width di mobile (supaya bisa diketik di layar sempit) -->
-            <tr class="sm:hidden border-b border-stone-100">
-              <td class="col-span-4 px-3 py-3">
-                <label class="block text-[10px] font-bold text-stone-600 uppercase mb-1">Keterangan</label>
-                <input
-                  type="text"
-                  x-model="row.keterangan"
-                  placeholder="Alasan selisih (wajib jika selisih ≠ 0)"
-                  :disabled="getStokOpnameSelisih(row) === null || getStokOpnameSelisih(row) === 0"
-                  class="w-full h-10 px-3 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-stone-50 disabled:text-stone-400"/>
-              </td>
-            </tr>
           </template>
           <tr x-show="getStokOpnameFilteredRows().length === 0" class="text-center py-8">
             <td class="col-span-8 text-stone-400 text-xs">Tidak ada produk yang cocok.</td>
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <!-- Mobile: kartu per produk (visible di mobile, hidden di desktop) -->
+    <div class="mt-3 flex-1 min-h-0 overflow-y-auto border border-stone-200 rounded-2xl sm:hidden space-y-3">
+      <template
+        x-for="row in getStokOpnameFilteredRows()"
+        :key="row.id">
+        <div class="bg-stone-50 p-3 rounded-xl border border-stone-200 space-y-2">
+          <div>
+            <div class="font-bold text-stone-900 text-xs" x-text="row.name"></div>
+            <div class="text-[10px] text-stone-500" x-text="row.supplier + ' • ' + getCategoryName(row.categoryId) + ' • ' + row.unit"></div>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-xs">
+            <div class="bg-white p-2 rounded border border-stone-300">
+              <div class="text-[10px] text-stone-400">Stok Sistem</div>
+              <div class="font-mono font-bold text-stone-700" x-text="row.stockAwal + ' ' + row.unit"></div>
+              <div class="text-[10px] text-stone-400" x-text="'min: ' + row.minStock + ' ' + row.unit"></div>
+            </div>
+            <div class="bg-white p-2 rounded border border-stone-300">
+              <div class="text-[10px] text-stone-400">Stok Fisik</div>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                x-model="row.stockFisik"
+                :placeholder="String(row.stockAwal)"
+                class="w-full h-9 px-2 rounded-xl border border-stone-300 text-right text-xs font-mono font-bold text-stone-900 focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+            </div>
+            <div class="bg-white p-2 rounded border border-stone-300">
+              <div class="text-[10px] text-stone-400">Selisih</div>
+              <span
+                class="font-mono font-bold text-right"
+                x-text="getStokOpnameSelisih(row) === null ? '—' : (getStokOpnameSelisih(row) > 0 ? '+' : '') + getStokOpnameSelisih(row)"
+                :class="getStokOpnameSelisih(row) === null || getStokOpnameSelisih(row) === 0 ? 'text-stone-400' : (getStokOpnameSelisih(row) > 0 ? 'text-emerald-700' : 'text-red-700')"></span>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-stone-600 uppercase mb-1">Keterangan</label>
+            <input
+              type="text"
+              x-model="row.keterangan"
+              placeholder="Alasan selisih (wajib jika selisih ≠ 0)"
+              :disabled="getStokOpnameSelisih(row) === null || getStokOpnameSelisih(row) === 0"
+              class="w-full h-10 px-3 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-stone-50 disabled:text-stone-400"/>
+          </div>
+        </div>
+      </template>
+      <div x-show="getStokOpnameFilteredRows().length === 0" class="text-center py-8 text-stone-400 text-xs">
+        Tidak ada produk yang cocok.
+      </div>
     </div>
 
     <!-- Footer -->
