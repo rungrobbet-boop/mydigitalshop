@@ -5519,10 +5519,10 @@
             class="w-full h-10 px-3 rounded-xl border border-stone-300 bg-stone-50 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
             <option value="semua">Semua Kategori</option>
             <template
-              x-for="cat in (categories || []).filter(c => c.id !== 'semua')"
+              x-for="cat in getStokOpnameCategories()"
               :key="cat.id"
               :value="cat.id">
-              <span x-text="cat.name"></span>
+              <option x-text="cat.name"></option>
             </template>
           </select>
         </div>
@@ -5551,7 +5551,7 @@
             <th class="text-right px-3 py-2">Stok Sistem</th>
             <th class="text-right px-3 py-2">Stok Fisik</th>
             <th class="text-right px-3 py-2">Selisih</th>
-            <th class="text-left px-3 py-2">Keterangan</th>
+            <th class="text-left px-3 py-2 hidden sm:table-cell">Keterangan</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-stone-100">
@@ -5585,13 +5585,26 @@
                   x-text="getStokOpnameSelisih(row) === null ? '—' : (getStokOpnameSelisih(row) > 0 ? '+' : '') + getStokOpnameSelisih(row)"
                   :class="getStokOpnameSelisih(row) === null || getStokOpnameSelisih(row) === 0 ? 'text-stone-400' : (getStokOpnameSelisih(row) > 0 ? 'text-emerald-700' : 'text-red-700')"></span>
               </td>
-              <td class="px-3 py-3">
+              <td class="px-3 py-3 hidden sm:table-cell">
                 <input
                   type="text"
                   x-model="row.keterangan"
                   placeholder="Alasan selisih (wajib jika selisih ≠ 0)"
                   :disabled="getStokOpnameSelisih(row) === null || getStokOpnameSelisih(row) === 0"
                   class="w-full h-9 px-2 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-stone-50 disabled:text-stone-400"/>
+              </td>
+            </tr>
+
+            <!-- Baris Keterangan full-width di mobile (supaya bisa diketik di layar sempit) -->
+            <tr class="sm:hidden border-b border-stone-100">
+              <td class="col-span-4 px-3 py-3">
+                <label class="block text-[10px] font-bold text-stone-600 uppercase mb-1">Keterangan</label>
+                <input
+                  type="text"
+                  x-model="row.keterangan"
+                  placeholder="Alasan selisih (wajib jika selisih ≠ 0)"
+                  :disabled="getStokOpnameSelisih(row) === null || getStokOpnameSelisih(row) === 0"
+                  class="w-full h-10 px-3 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-stone-50 disabled:text-stone-400"/>
               </td>
             </tr>
           </template>

@@ -8227,6 +8227,21 @@ async loadMoreProducts() {
     }, 0);
   },
 
+  getStokOpnameCategories() {
+    const seen = new Map();
+    (this.stokOpnameRows || []).forEach(r => {
+      const id = String(r.categoryId || '').trim();
+      if (!id) return;
+      if (!seen.has(id)) {
+        const name = (typeof this.getCategoryName === 'function' && this.getCategoryName(id))
+          ? this.getCategoryName(id)
+          : this.formatCategoryName(id);
+        seen.set(id, { id, name });
+      }
+    });
+    return Array.from(seen.values()).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  },
+
   async toggleCountable(item) {
     if (!item) return;
     const newCountable = item.isCountable === false ? true : false;
