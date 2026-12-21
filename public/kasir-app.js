@@ -6868,6 +6868,8 @@ async loadMoreProducts() {
               image: d.image || d.imageUrl || '',
               // ✅ BAGIAN 1: Pastikan isCredit terbaca dari RTDB
               isCredit: d.isCredit === true || d.isCredit === 'true' || d.isCredit === 1 || Boolean(d.isCredit),
+              supplier: d.supplier || d.supplierName || '',
+              supplierName: d.supplierName || d.supplier || '',
             });
           }
           this._inventoryAll = invFromRtdb;
@@ -6885,7 +6887,7 @@ async loadMoreProducts() {
       // RTDB sudah difetch di atas sebagai sumber utama. Jika inventory masih kosong
       // (RTDB gagal atau kosong), coba Firestore sebagai fallback terakhir.
       if (!this.inventoryList || this.inventoryList.length === 0) {
-        this._loadInventoryFromFirestoreFallback();
+        await this._loadInventoryFromFirestoreFallback();
       }
 
       // ✅ RTDB FALLBACK: jika inventory masih kosong, muat dari RTDB /inventory
@@ -6917,6 +6919,8 @@ async loadMoreProducts() {
               isReadyToSell: Boolean(d.isReadyToSell) || false,
               linkedMenuId: d.linkedMenuId || null,
               image: d.image || d.imageUrl || '',
+              supplier: d.supplier || d.supplierName || '',
+              supplierName: d.supplierName || d.supplier || '',
             });
           }
           this._inventoryAll = invFromRtdb;
@@ -7023,10 +7027,12 @@ async loadMoreProducts() {
           isReadyToSell: Boolean(d.isReadyToSell) || false,
           linkedMenuId: d.linkedMenuId || null,
           image: d.image || '',
+          supplier: d.supplier || d.supplierName || '',
+          supplierName: d.supplierName || d.supplier || '',
           isCredit: d.isCredit === true || d.isCredit === 'true' || d.isCredit === 1 || d.isCredit === 'Y' || Boolean(d.isCredit),
         });
       });
-      if (invFromProducts.length > 0) {
+      if (invFromProducts.length > 0 && (!this.inventoryList || this.inventoryList.length === 0)) {
         this.inventoryList = invFromProducts;
         console.log(`[FB-FS-INV] Loaded ${this.inventoryList.length} inventory dari Firestore 'products'`);
         const menuByInvId = new Map();
