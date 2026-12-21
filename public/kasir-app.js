@@ -856,6 +856,14 @@ window.kasirApp = () => ({
    */
   async initKasir() {
     try {
+      // ⏱ Watchdog splash: paksa appReady maksimal 8 detik walau ada await yang menggantung
+      setTimeout(() => {
+        if (!this.appReady) {
+          console.warn('[KASIR] splash watchdog timeout');
+          this.appReady = true;
+        }
+      }, 8000);
+
       // ✅ Paksa mode read-only OFF saat aplikasi dimuat
       this.isReadOnlyMode = false;
         // 1. Cek sessionStorage "dapur_kasir_session"
@@ -1630,7 +1638,6 @@ try {
        }
        if (!cfg || !cfg.apiKey) {
          console.warn('[FB-INIT] Firebase konfigurasi tidak ditemukan — aplikasi berjalan offline (tanpa koneksi database).');
-         this.appReady = true;
          return;
        }
 
@@ -1639,7 +1646,6 @@ try {
        // ✅ Pakai Firebase COMPAT SDK (di-load via <script> tag di kasir.html)
        if (typeof firebase === 'undefined' || !firebase.database) {
          console.warn('[FB-INIT] Firebase compat SDK belum dimuat — cek kasir.html');
-         this.appReady = true;
          return;
        }
 
@@ -1695,7 +1701,6 @@ try {
       console.log('[FB-INIT] ✅ Firebase Compat connected:', cfg.projectId);
     } catch (err) {
       console.warn('[FB-INIT] Firebase init error:', err);
-      this.appReady = true;
     }
 
     this.setupBarcodeScanner();
