@@ -10973,6 +10973,8 @@ async loadMoreProducts() {
             // ✅ Refresh state setelah import agar UI langsung terupdate
             await this.listenMenuItems();
             this.syncCategoriesWithMainStore();
+            // ✅ E4c-1: Buat batch FIFO opening untuk produk baru hasil impor
+            await this.initStockBatches();
 
           } catch (e) {
             console.error('[IMPORT-CSV] Gagal tulis Firestore products:', e);
