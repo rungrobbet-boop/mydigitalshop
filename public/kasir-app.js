@@ -7118,26 +7118,32 @@ async loadMoreProducts() {
       for (const item of this.inventoryList) {
         const batchRef = this._fbRef(this._fbDb, `stock_batches/${item.id}`);
         const snap = await this._fbGet(batchRef);
-        const existing = snap.val();
-        if (existing && Object.keys(existing).length > 0) {
-          console.log(`[FIFO] Batch sudah ada untuk ${item.id}, lewati inisialisasi`);
+        const existing = snap.val() || {};
+        const stock = Number(item.stock ?? item.stok ?? 0) || 0;
+        const totalBatch = Object.values(existing).reduce(
+          (acc, b) => acc + (Number(b && b.qtyRemaining) || 0),
+          0
+        );
+        if (totalBatch >= stock) {
+          console.log(`[FIFO] Batch cukup untuk ${item.id} (totalBatch=${totalBatch}, stock=${stock}), lewati`);
           continue;
         }
-        const batchId = `BATCH-INIT-${item.id}`;
-        const now = Date.now();
-        const qtyIn = Number(item.stock || item.stok || 0);
+        const need = stock - totalBatch;
+        const batchId = Object.keys(existing).length === 0
+          ? `BATCH-INIT-${item.id}`
+          : `BATCH-RECON-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const batchData = {
           batchId,
           productId: item.id,
           supplier: item.supplier || 'Awal (Opening)',
-          dateIn: now,
-          qtyIn,
-          qtyRemaining: qtyIn,
+          dateIn: Date.now(),
+          qtyIn: need,
+          qtyRemaining: need,
           costPerUnit: Number(item.purchasePrice || 0),
-          source: 'initial'
+          source: Object.keys(existing).length === 0 ? 'initial' : 'initial-reconcile'
         };
         await this._fbSet(this._fbRef(this._fbDb, `stock_batches/${item.id}/${batchId}`), batchData);
-        console.log(`[FIFO] Batch awal dibuat ${item.id}: ${batchId} qtyIn=${qtyIn} costPerUnit=${batchData.costPerUnit}`);
+        console.log(`[FIFO] Batch ${batchId} dibuat ${item.id}: qtyIn=${need} costPerUnit=${batchData.costPerUnit}`);
       }
       console.log('[FIFO] ✅ initStockBatches selesai');
     } catch (e) {
