@@ -8270,6 +8270,36 @@ async loadMoreProducts() {
       }
     }
 
+    // Guard shift closed — sebelum PIN
+    if (this.shiftStatus === 'closed' || this._shiftClosedHandled) {
+      this.showToast('Shift sudah ditutup — Stok Opname tidak bisa disimpan', 'error');
+      return;
+    }
+
+    // Validasi FIFO cukup untuk baris yang stoknya turun (sebelum PIN)
+    for (const r of changed) {
+      const inv = this.inventoryList.find(i => i.id === r.id);
+      const oldStock = Number(inv.stock ?? inv.stok ?? 0) || 0;
+      const newStock = Number(r.stockFisik);
+      if (newStock < oldStock) {
+        const cutQty = oldStock - newStock;
+        let totalQty = 0;
+        if (this._fbDb && this._fbGet && this._fbRef) {
+          try {
+            const snap = await this._fbGet(this._fbRef(this._fbDb, 'stock_batches/' + inv.id));
+            const batchesData = snap.val() || {};
+            totalQty = Object.values(batchesData).reduce((acc, b) => acc + (Number(b.qtyRemaining || 0) || 0), 0);
+          } catch (e) {
+            console.warn('[STOK-OPNAME] Gagal baca batch untuk ' + inv.name + ':', e);
+          }
+        }
+        if (cutQty > totalQty) {
+          this.showToast('Batch FIFO tidak cukup untuk ' + inv.name + ' (butuh ' + cutQty + ', tersedia ' + totalQty + ')', 'error');
+          return;
+        }
+      }
+    }
+
     // 🔒 PIN GATE — satu kali per sesi modal, tidak per baris
     if (!this.stokOpnamePinVerified) {
       const pinOk = await this.requestSupervisorPin(
@@ -8290,9 +8320,37 @@ async loadMoreProducts() {
 
     try {
       for (const r of changed) {
+        if (r._processed) continue;
+
         const inv = this.inventoryList.find(i => i.id === r.id);
         const oldStock = Number(inv.stock ?? inv.stok ?? 0) || 0;
         const newStock = Number(r.stockFisik);
+        const diff = newStock - oldStock;
+        const costPerUnit = Number(inv.purchasePrice) || 0;
+        const amount = Math.abs(diff) * costPerUnit;
+
+        // FIFO: tambah batch saat stok naik
+        if (diff > 0) {
+          await this.addFifoBatchForOpname(inv, diff, costPerUnit);
+        }
+        // FIFO: kurangi batch saat stok turun
+        if (diff < 0) {
+          const ok = await this.consumeFifoForOpname(inv, Math.abs(diff));
+          if (!ok) {
+            throw new Error('Batch FIFO tidak cukup untuk ' + inv.name);
+          }
+        }
+
+        // Auto jurnal (dilewati kalau amount <= 0, mis. purchasePrice 0)
+        if (amount > 0) {
+          await this.autoCreateStokOpnameJournal({
+            productId: inv.id,
+            productName: inv.name,
+            keterangan: r.keterangan,
+            amount: amount,
+            type: diff > 0 ? 'plus' : 'minus'
+          });
+        }
 
         // Firestore — update partial (merge), hanya stock/stok
         if (batch) {
@@ -8341,6 +8399,9 @@ async loadMoreProducts() {
 
         inv.stock = newStock;
         inv.stok = newStock;
+
+        // Tandai sudah diproses (idempotensi jika error di tengah loop)
+        r._processed = true;
       }
 
       if (batch) {
@@ -8356,6 +8417,116 @@ async loadMoreProducts() {
     this.showToast('Stok Opname berhasil: ' + changed.length + ' produk diperbarui', 'success');
     this.playSound('success');
     this.closeStokOpnameModal();
+  },
+
+  // === STOK OPNAME (Tahap E4a: FIFO + auto jurnal) ===
+  // Buat batch baru di stock_batches saat stok naik lewat Stok Opname
+  async addFifoBatchForOpname(inv, qty, costPerUnit) {
+    const batchId = 'BATCH-OPN-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+    const batchData = {
+      batchId: batchId,
+      productId: inv.id,
+      dateIn: Date.now(),
+      qtyIn: qty,
+      qtyRemaining: qty,
+      costPerUnit: Number(costPerUnit) || 0,
+      supplier: inv.supplier || inv.supplierName || '',
+      source: 'stok-opname'
+    };
+    await this._fbSet(this._fbRef(this._fbDb, 'stock_batches/' + inv.id + '/' + batchId), batchData);
+    console.log('[STOK-OPNAME-FIFO] Batch baru: ' + batchId + ' qtyIn=' + qty + ' costPerUnit=' + batchData.costPerUnit);
+  },
+
+  // Kurangi batch FIFO (terlama dulu) saat stok turun lewat Stok Opname
+  async consumeFifoForOpname(inv, qty) {
+    if (!this._fbDb || !this._fbGet || !this._fbRef || !this._fbSet) {
+      console.warn('[STOK-OPNAME-FIFO] RTDB belum siap');
+      return false;
+    }
+    const batchRef = this._fbRef(this._fbDb, 'stock_batches/' + inv.id);
+    const snap = await this._fbGet(batchRef);
+    const batchesData = snap.val() || {};
+    if (!batchesData || Object.keys(batchesData).length === 0) {
+      console.warn('[STOK-OPNAME-FIFO] Batch kosong untuk ' + inv.id);
+      return false;
+    }
+    const totalQty = Object.values(batchesData).reduce((acc, b) => acc + (Number(b.qtyRemaining || 0) || 0), 0);
+    if (qty > totalQty) {
+      console.warn('[STOK-OPNAME-FIFO] Batch tidak cukup untuk ' + inv.id + ': butuh ' + qty + ', tersedia ' + totalQty);
+      return false;
+    }
+    const batches = Object.entries(batchesData)
+      .map(([batchId, b]) => ({ batchId, ...b }))
+      .sort((a, b) => Number(a.dateIn || 0) - Number(b.dateIn || 0));
+    let remaining = qty;
+    for (const b of batches) {
+      if (remaining <= 0) break;
+      const qtyRemaining = Number(b.qtyRemaining || 0);
+      if (qtyRemaining <= 0) continue;
+      const take = Math.min(remaining, qtyRemaining);
+      const newRemaining = Math.max(0, qtyRemaining - take);
+      await this._fbSet(this._fbRef(this._fbDb, 'stock_batches/' + inv.id + '/' + b.batchId), {
+        ...b,
+        qtyRemaining: newRemaining,
+        syncedAt: Date.now(),
+        syncedFrom: 'stok-opname'
+      });
+      remaining -= take;
+      console.log('[STOK-OPNAME-FIFO] Kurangi batch ' + b.batchId + ' sebesar ' + take + ', sisa ' + newRemaining);
+    }
+    return true;
+  },
+
+  // Auto jurnal Stok Opname per baris produk (2 baris, status approved)
+  async autoCreateStokOpnameJournal({ productId, productName, keterangan, amount, type }) {
+    if (!amount || amount <= 0) {
+      console.warn('[STOK-OPNAME] amount 0, jurnal dilewati untuk ' + productName);
+      return;
+    }
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const bulan = dateStr.slice(0, 7);
+    const journalId = 'JRN-' + Date.now();
+    const refStr = 'OPN-' + productId + '-' + Date.now();
+
+    let debitAcc, debitName, creditAcc, creditName;
+    if (type === 'minus') {
+      debitAcc = '605'; debitName = 'Beban Operasional';
+      creditAcc = '105'; creditName = 'Persediaan Bahan Baku';
+    } else {
+      debitAcc = '105'; debitName = 'Persediaan Bahan Baku';
+      creditAcc = '301'; creditName = 'Modal Pemilik';
+    }
+
+    const journalPayload = {
+      id: journalId,
+      date: dateStr,
+      category: 'stok-opname',
+      desc: 'Stok Opname: ' + String(keterangan || '').trim() + ' — ' + productName,
+      ref: refStr,
+      status: 'approved',
+      timestamp: Date.now(),
+      paymentMethod: 'opname',
+      lines: [
+        { acc: debitAcc, name: debitName, debit: Number(amount), credit: 0 },
+        { acc: creditAcc, name: creditName, debit: 0, credit: Number(amount) }
+      ]
+    };
+
+    try {
+      const res = await fetch('/accounting/journal/' + bulan, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(journalPayload)
+      });
+      if (!res.ok) {
+        console.warn('[STOK-OPNAME] Jurnal gagal (HTTP ' + res.status + ') untuk ' + productName);
+        throw new Error('Jurnal gagal HTTP ' + res.status);
+      }
+      console.log('[STOK-OPNAME] Jurnal dibuat: ' + journalId + ' (' + type + ') untuk ' + productName);
+    } catch (e) {
+      console.warn('[STOK-OPNAME] Gagal kirim jurnal untuk ' + productName + ':', e);
+      throw e;
+    }
   },
 
   async toggleCountable(item) {
