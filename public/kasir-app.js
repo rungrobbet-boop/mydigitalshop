@@ -8500,12 +8500,11 @@ async loadMoreProducts() {
     const journalPayload = {
       id: journalId,
       date: dateStr,
-      category: 'stok-opname',
+      category: 'penyesuaian',
       desc: 'Stok Opname: ' + String(keterangan || '').trim() + ' — ' + productName,
       ref: refStr,
       status: 'approved',
       timestamp: Date.now(),
-      paymentMethod: 'opname',
       lines: [
         { acc: debitAcc, name: debitName, debit: Number(amount), credit: 0 },
         { acc: creditAcc, name: creditName, debit: 0, credit: Number(amount) }
@@ -8519,8 +8518,9 @@ async loadMoreProducts() {
         body: JSON.stringify(journalPayload)
       });
       if (!res.ok) {
-        console.warn('[STOK-OPNAME] Jurnal gagal (HTTP ' + res.status + ') untuk ' + productName);
-        throw new Error('Jurnal gagal HTTP ' + res.status);
+        const bodyText = await res.text().catch(() => '');
+        console.warn('[STOK-OPNAME] Jurnal gagal (HTTP ' + res.status + '): ' + bodyText);
+        throw new Error('Jurnal gagal HTTP ' + res.status + (bodyText ? ': ' + bodyText : ''));
       }
       console.log('[STOK-OPNAME] Jurnal dibuat: ' + journalId + ' (' + type + ') untuk ' + productName);
     } catch (e) {
